@@ -22,7 +22,7 @@ Trình duyệt → Frontend (React + Vite) → API Backend (FastAPI + YOLO) → 
 - **Frontend (`frontend/`):** React + Vite (upload, xem trước, chỉnh ngưỡng độ tin cậy, trạng thái đang xử lý, hiển thị lỗi & kết quả).
 - **Phân tích mạng:** Tài liệu chi tiết kèm bằng chứng trong [NETWORK.md](./NETWORK.md).
 
-## 4. Danh sách API Endpoint (Dự kiến Tuần 1)
+## 4. Danh sách API Endpoint (Tuần 1)
 
 | Method | Endpoint | Mô tả |
 | :--- | :--- | :--- |
@@ -40,32 +40,56 @@ Trình duyệt → Frontend (React + Vite) → API Backend (FastAPI + YOLO) → 
 
 ## 6. Cách chạy cục bộ (Linux / WSL2)
 
-> *(Sẽ cập nhật đầy đủ câu lệnh chi tiết và ảnh chụp màn hình sau khi hoàn thiện code Backend & Frontend trên Linux).*
+> Yêu cầu: **Python ≥ 3.9** (khuyến nghị **Python 3.11**), **Node.js ≥ 18** và **FFmpeg** (để xuất video H.264 tương thích trình duyệt).
 
-### Sao chép file biến môi trường mẫu
+### Bước 1: Sao chép file biến môi trường mẫu
 ```bash
 cp .env.example .env
 ```
 
-### Backend (FastAPI)
+### Bước 2: Chạy Backend (FastAPI + YOLO trên `127.0.0.1:8000`)
+Nếu máy đã có Python 3.11:
 ```bash
 cd backend
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
+pip install --extra-index-url https://download.pytorch.org/whl/cpu torch torchvision
 pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### Frontend (React + Vite)
+Hoặc tạo nhanh môi trường Python 3.11 độc lập bằng `uv` (phù hợp trên Ubuntu 20.04 mặc định Python 3.8):
+```bash
+uv venv backend/.venv --python 3.11
+uv pip install --python backend/.venv/bin/python --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match torch torchvision
+uv pip install --python backend/.venv/bin/python -r backend/requirements.txt
+cd backend && source .venv/bin/activate
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Chạy bộ kiểm thử tự động Backend (`8/8` test cases):
+```bash
+cd backend && .venv/bin/pytest -v
+```
+
+### Bước 3: Chạy Frontend (React + Vite trên `http://localhost:5173`)
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-## 7. Ảnh chụp màn hình
+Truy cập ứng dụng tại `http://localhost:5173` và tài liệu Swagger UI tại `http://127.0.0.1:8000/docs`.
 
-- *(Sẽ bổ sung sau khi chạy nghiệm thu Tuần 1).*
+## 7. Ảnh chụp màn hình nghiệm thu Tuần 1
+
+### Giao diện phát hiện đối tượng trên ảnh `20224091_test.jpg` (ngưỡng `confidence = 0.20` → 13 đối tượng)
+![Giao diện nhận diện ảnh với confidence 0.20](./docs/screenshots/week1_ui_conf20.png)
+
+### Điều chỉnh ngưỡng độ tin cậy (`confidence = 0.50` → lọc còn 3 đối tượng độ tin cậy cao)
+![Giao diện nhận diện ảnh với confidence 0.50](./docs/screenshots/week1_ui_conf50.png)
+
+*(Các bằng chứng thực nghiệm mạng `ss`, `curl -v`, lỗi CORS trên DevTools, mã `400/413/415` và đo hiệu năng video được trình bày chi tiết trong [NETWORK.md](./NETWORK.md)).*
 
 ## 8. Ghi nhận sử dụng công cụ AI
 
