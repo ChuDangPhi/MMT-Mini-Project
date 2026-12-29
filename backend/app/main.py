@@ -177,6 +177,7 @@ async def detect_video_endpoint(
             conf,
             settings.max_video_duration_sec,
             settings.max_video_dimension,
+            settings.video_detect_stride,
         )
     finally:
         if tmp_input_path is not None:

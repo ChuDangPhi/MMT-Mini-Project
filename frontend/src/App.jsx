@@ -132,6 +132,13 @@ export default function App() {
 
   const resultMediaUrl = result ? buildResultUrl(result.result_url) : ''
   const currentConfig = MODE_CONFIG[mode]
+  const limits = health?.limits
+  const modeHint =
+    mode === 'image'
+      ? `Hỗ trợ JPG, JPEG, PNG — tối đa ${limits?.max_image_size_mb ?? 10} MB`
+      : `Hỗ trợ MP4 — tối đa ${limits?.max_video_size_mb ?? 20} MB, thời lượng ≤ ${
+          limits?.max_video_duration_sec ?? 15
+        } giây, xử lý tối đa ${limits?.max_video_dimension ?? 720}p`
 
   return (
     <div className="page">
@@ -221,7 +228,7 @@ export default function App() {
               <div className="dropzone-hint">
                 {selectedFile
                   ? `Dung lượng: ${formatFileSize(selectedFile.size)} • Nhấn để đổi file khác`
-                  : currentConfig.hint}
+                  : modeHint}
               </div>
             </div>
 

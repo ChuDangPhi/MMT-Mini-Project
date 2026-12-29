@@ -60,8 +60,13 @@ export async function detectMedia(mode, file, confidence) {
 
   let response
   try {
+    // Gắn header tùy chỉnh X-Client-App để khi gọi Cross-Origin trên Cloud (Tuần 3),
+    // trình duyệt tự động gửi Preflight OPTIONS trước POST (phục vụ kiểm tra CORS - Câu 3)
     response = await fetch(`${API_BASE_URL}${endpoint}`, {
       method: 'POST',
+      headers: {
+        'X-Client-App': 'mmt-yolo-web',
+      },
       body: formData,
     })
   } catch {

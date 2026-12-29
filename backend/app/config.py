@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     max_video_size_mb: int = 20
     max_video_duration_sec: int = 15
     max_video_dimension: int = 720
+    video_detect_stride: int = 1
 
     # Lưu trữ kết quả tạm và dọn dẹp tự động
     results_dir: str = "tmp/results"

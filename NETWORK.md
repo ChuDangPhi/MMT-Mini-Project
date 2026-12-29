@@ -418,3 +418,89 @@
 
     ![Wireshark Follow TCP Stream - HTTP 200 OK JSON plaintext từ backend 172.21.0.2:8000](./docs/screenshots/week2_q5_wireshark_http_response.png)
     - **Nhận xét bảo mật (dẫn sang Tuần 3 — HTTPS/TLS):** Vì lưu lượng nội bộ chạy HTTP thuần (không mã hóa), mọi header, tên file `20224091_test.jpg`, byte ảnh và kết quả JSON đều đọc được nguyên văn trên công cụ bắt gói. Khi triển khai lên Internet công cộng (Tuần 3), bắt buộc phải bọc lớp mã hóa **TLS 1.3 (HTTPS)** để bảo vệ dữ liệu trên đường truyền.
+
+---
+
+## Tuần 3: DNS Công khai, TCP & TLS 1.3, HTTPS, CORS trên Cloud, Cold Start & Bắt gói `week3.pcapng`
+
+> Thay `<frontend-domain>` và `<backend-domain>` bên dưới bằng tên miền Render thực tế của bạn (VD: `mmt-yolo-frontend-20224091.onrender.com` và `mmt-yolo-backend-20224091.onrender.com`).
+
+### Câu 1: Tra cứu DNS công khai (`dig`) cho Frontend và Backend
+- **Lệnh thực nghiệm trên Linux:**
+  ```bash
+  dig <frontend-domain>
+  dig <backend-domain>
+  ```
+- **Bằng chứng (output thực tế):** *(Sẽ dán output `dig` và ảnh chụp màn hình)*
+- **Phân tích:**
+  - Loại bản ghi (`A` hay `CNAME`) và giá trị `TTL` của từng tên miền: *(cập nhật)*
+  - Địa chỉ IP trả về là của container hay của **Edge Reverse Proxy / Load Balancer của nền tảng Render/Cloudflare**? Bằng chứng chứng minh: *(cập nhật)*
+
+### Câu 2: Phân tích bắt tay TLS 1.3, Chứng chỉ & ALPN qua `curl -v https://<backend-domain>/health`
+- **Lệnh thực nghiệm trên Linux:**
+  ```bash
+  curl -v https://<backend-domain>/health
+  ```
+- **Bằng chứng (output thực tế):** *(Sẽ dán phần log TLS/SSL handshake của `curl -v` và ảnh chụp màn hình)*
+- **Phân tích:**
+  - **Phiên bản TLS:** *(cập nhật, VD: `TLSv1.3`)*
+  - **Bộ mã (Cipher Suite):** *(cập nhật, VD: `TLS_AES_256_GCM_SHA384`)*
+  - **Tổ chức cấp chứng chỉ (CA — `issuer`):** *(cập nhật)*
+  - **Thời hạn chứng chỉ (`start date` → `expire date`):** *(cập nhật)*
+  - **Giao thức HTTP thương lượng qua ALPN:** *(cập nhật, VD: `h2` / `http/1.1`)*
+  - **Số vòng RTT trước khi byte HTTP đầu tiên được gửi:** `1 RTT (TCP 3-way handshake) + 1 RTT (TLS 1.3 1-RTT handshake) = 2 RTT` *(sau khi đã phân giải DNS; so sánh với TLS 1.2 cần 3 RTT)*.
+
+### Câu 3: Vì sao trên Cloud lại phải cấu hình CORS? — Bằng chứng Preflight `OPTIONS` & Header `Access-Control-*`
+- **So sánh Tuần 2 vs Tuần 3:**
+  - Ở Tuần 2, Nginx gộp giao diện và `/api/` về chung một Origin `http://localhost:8080` → Same-Origin nên không cần CORS.
+  - Trên Cloud (Render), Frontend Static Site (`https://<frontend-domain>`) và Backend Web Service (`https://<backend-domain>`) khác Host → hai **Origin khác nhau (Cross-Origin)** → bắt buộc bật `CORS_ORIGINS=https://<frontend-domain>` trên Backend.
+- **Bằng chứng DevTools (Preflight `OPTIONS` + `POST /api/detect/image` & các header `Access-Control-*`):**
+  *(Chụp tab Network trong DevTools khi upload ảnh `20224091_test.jpg` trên `https://<frontend-domain>`; header tùy chỉnh `X-Client-App: mmt-yolo-web` trong `frontend/src/api.js` sẽ tự động kích hoạt gói Preflight `OPTIONS` trước `POST`).*
+
+### Câu 4: Đo thời gian các tầng bằng `curl -w` & Phân tích Cold Start (Khởi động nguội)
+- **Lệnh thực nghiệm trên Linux (chạy lần 1 sau khi backend nghỉ > 15 phút, và chạy lần 2 ngay sau đó):**
+  ```bash
+  curl -o /dev/null -s -w "%{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}\n" https://<backend-domain>/health
+  ```
+- **Bảng tách thời gian từng giai đoạn (đơn vị: giây):**
+  | Giai đoạn | Công thức tách | Lần 1 — Cold Start (s) | Lần 2 — Warm (s) |
+  | :--- | :--- | :---: | :---: |
+  | **DNS Lookup** | `time_namelookup` | *(cập nhật)* | *(cập nhật)* |
+  | **TCP Handshake** | `time_connect - time_namelookup` | *(cập nhật)* | *(cập nhật)* |
+  | **TLS Handshake** | `time_appconnect - time_connect` | *(cập nhật)* | *(cập nhật)* |
+  | **Chờ Server (TTFB)** | `time_starttransfer - time_appconnect` | *(cập nhật)* | *(cập nhật)* |
+  | **Tải Body & Tổng** | `time_total` | *(cập nhật)* | *(cập nhật)* |
+- **Kết luận Cold Start làm chậm ở giai đoạn nào:** *(cập nhật từ số liệu đo — giải thích vì sao DNS/TCP/TLS kết thúc ở Edge Proxy luôn thức nên nhanh, còn Cold Start chỉ làm kéo dài `time_starttransfer - time_appconnect`)*
+
+### Câu 5: Upload file vượt giới hạn & video dài quá mức trên Cloud — FastAPI hay Proxy nền tảng trả lỗi?
+- **Lệnh thực nghiệm trên Linux:**
+  ```bash
+  # 1. Ảnh vượt giới hạn (11 MB > 10 MB):
+  dd if=/dev/zero of=/tmp/oversized_cloud_20224091.jpg bs=1M count=11
+  curl -i -F "file=@/tmp/oversized_cloud_20224091.jpg" https://<backend-domain>/api/detect/image
+
+  # 2. Video dài vượt giới hạn cloud (VD 10s > 8s):
+  curl -i -F "file=@20224091_test_10s.mp4" https://<backend-domain>/api/detect/video
+  ```
+- **Bằng chứng (Response headers, body và ảnh chụp tab Logs trên Render Dashboard):** *(cập nhật)*
+- **Phân tích:** Xác định rõ mã trạng thái trả về (`413`, `400`, hoặc `502`/`504`) do **FastAPI** hay do **Proxy nền tảng (Render/Cloudflare)** trả về, dựa trên 3 căn cứ: header (`x-render-origin-server`, `content-type`), định dạng nội dung lỗi (JSON tiếng Việt của app vs trang HTML mặc định của proxy), và log Uvicorn trên Render.
+
+### Câu 6: Bắt gói `network/week3.pcapng` khi upload `20224091_test.jpg` lên bản Cloud & So sánh với `week2.pcapng`
+- **Lệnh thực nghiệm trên Linux:**
+  ```bash
+  # Tìm card mạng đang nối Internet (VD: wlan0 / wlp... / enp...):
+  ip route get 1.1.1.1
+
+  # Terminal 1: Bắt gói trên card mạng thật
+  sudo tcpdump -i <ten_card_mang> -w network/week3_raw.pcapng
+
+  # Terminal 2: Upload ảnh 20224091_test.jpg lên bản Cloud HTTPS
+  curl -i -F "file=@20224091_test.jpg" https://<backend-domain>/api/detect/image
+  ```
+  *(Mở `network/week3_raw.pcapng` bằng Wireshark, lọc chỉ giữ DNS của `<backend-domain>` và luồng TCP/TLS cổng `443` với IP của `<backend-domain>`, sau đó chọn **File → Export Specified Packets** lưu vào `network/week3.pcapng`).*
+- **File bắt gói đã lọc:** [`network/week3.pcapng`](./network/week3.pcapng) *(upload ảnh `20224091_test.jpg` chứa MSSV)*
+- **Phân tích & ảnh chụp Wireshark:**
+  - Truy vấn DNS cho `<backend-domain>`: *(cập nhật)*
+  - Bắt tay TCP 3 bước tới cổng `443`: *(cập nhật)*
+  - Gói TLS `ClientHello` (mở rộng `Extension: server_name` thấy rõ tên miền **SNI**) và `ServerHello`: *(cập nhật)*
+  - **So sánh `week3.pcapng` với `week2.pcapng` — Người nghe lén trên đường đi còn thấy được gì?** *(cập nhật: phân biệt rõ ở Tuần 2 HTTP thuần lộ sạch URL, tên file `20224091_test.jpg`, byte ảnh và JSON; còn ở Tuần 3 HTTPS/TLS 1.3 mọi nội dung HTTP đã bị mã hóa thành `Application Data`, người nghe lén chỉ còn thấy IP nguồn/đích, cổng `443`, tên miền qua DNS/SNI, thời điểm và ước lượng kích thước dữ liệu truyền).*
