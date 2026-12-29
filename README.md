@@ -189,9 +189,9 @@ docker compose down --rmi local --volumes --remove-orphans
 ## 8. Triển khai lên Cloud — Render (Tuần 3)
 
 ### URL dịch vụ đang hoạt động
-- **Frontend (Static Site):** *(cập nhật sau khi deploy, VD: `https://mmt-yolo-frontend-20224091.onrender.com`)*
-- **Backend Health Check:** *(cập nhật sau khi deploy, VD: `https://mmt-yolo-backend-20224091.onrender.com/health`)*
-- **Backend OpenAPI Docs:** *(cập nhật sau khi deploy, VD: `https://mmt-yolo-backend-20224091.onrender.com/docs`)*
+- **Frontend (Static Site):** https://mmt-yolo-frontend-20224091.onrender.com
+- **Backend Health Check:** https://mmt-yolo-backend-20224091.onrender.com/health
+- **Backend OpenAPI Docs:** https://mmt-yolo-backend-20224091.onrender.com/docs
 
 > **Lưu ý gói miễn phí (Cold Start):** Dịch vụ Backend trên Render Free tự ngủ sau 15 phút không có truy cập; yêu cầu đầu tiên cần ~30–60 giây để khởi động lại container và nạp mô hình YOLO.
 
@@ -208,7 +208,7 @@ docker compose down --rmi local --volumes --remove-orphans
      | `YOLO_MODEL` | `yolo11n.pt` | Mô hình nhẹ phù hợp CPU & RAM 512 MB |
      | `DEFAULT_CONFIDENCE` | `0.25` | Ngưỡng độ tin cậy mặc định |
      | `CORS_ENABLED` | `true` | Bật CORS do Frontend và Backend khác tên miền |
-     | `CORS_ORIGINS` | `https://<frontend>.onrender.com` | Chỉ cho phép đúng Origin HTTPS của Frontend (không dùng `*`) |
+     | `CORS_ORIGINS` | `https://mmt-yolo-frontend-20224091.onrender.com` | Chỉ cho phép đúng Origin HTTPS của Frontend (không dùng `*`) |
      | `MAX_IMAGE_SIZE_MB` | `10` | Giới hạn kích thước ảnh |
      | `MAX_VIDEO_SIZE_MB` | `10` | Giới hạn kích thước video tránh tràn RAM/timeout cloud |
      | `MAX_VIDEO_DURATION_SEC` | `8` | Giới hạn thời lượng video ngắn trên CPU 0.1 vCPU |
@@ -218,7 +218,7 @@ docker compose down --rmi local --volumes --remove-orphans
 
 2. **Frontend — Static Site:**
    - **Root Directory:** `frontend` — **Build Command:** `npm ci && npm run build` — **Publish Directory:** `dist`.
-   - **Biến môi trường:** `VITE_API_BASE_URL=https://<backend>.onrender.com`.
+   - **Biến môi trường:** `VITE_API_BASE_URL=https://mmt-yolo-backend-20224091.onrender.com`.
    - **Rewrite Rule (SPA):** `/*` → `/index.html` (`Rewrite`).
 
 ### Giới hạn thực tế trên Cloud & Tối ưu đã áp dụng

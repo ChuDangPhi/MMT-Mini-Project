@@ -423,84 +423,240 @@
 
 ## Tuần 3: DNS Công khai, TCP & TLS 1.3, HTTPS, CORS trên Cloud, Cold Start & Bắt gói `week3.pcapng`
 
-> Thay `<frontend-domain>` và `<backend-domain>` bên dưới bằng tên miền Render thực tế của bạn (VD: `mmt-yolo-frontend-20224091.onrender.com` và `mmt-yolo-backend-20224091.onrender.com`).
+> Tên miền Render công khai của dự án:
+> - **Frontend:** `mmt-yolo-frontend-20224091.onrender.com`
+> - **Backend:** `mmt-yolo-backend-20224091.onrender.com`
 
 ### Câu 1: Tra cứu DNS công khai (`dig`) cho Frontend và Backend
 - **Lệnh thực nghiệm trên Linux:**
   ```bash
-  dig <frontend-domain>
-  dig <backend-domain>
+  dig mmt-yolo-frontend-20224091.onrender.com
+  dig mmt-yolo-backend-20224091.onrender.com
   ```
-- **Bằng chứng (output thực tế):** *(Sẽ dán output `dig` và ảnh chụp màn hình)*
-- **Phân tích:**
-  - Loại bản ghi (`A` hay `CNAME`) và giá trị `TTL` của từng tên miền: *(cập nhật)*
-  - Địa chỉ IP trả về là của container hay của **Edge Reverse Proxy / Load Balancer của nền tảng Render/Cloudflare**? Bằng chứng chứng minh: *(cập nhật)*
+- **Bằng chứng (output thực tế trên Ubuntu 20.04):**
+  ```text
+  $ dig mmt-yolo-frontend-20224091.onrender.com
+  ;; ANSWER SECTION:
+  mmt-yolo-frontend-20224091.onrender.com. 189 IN CNAME gcp-us-west1-1.origin.onrender.com.
+  gcp-us-west1-1.origin.onrender.com.      219 IN CNAME gcp-us-west1-1.origin.onrender.com.cdn.cloudflare.net.
+  gcp-us-west1-1.origin.onrender.com.cdn.cloudflare.net. 218 IN A 216.24.57.18
+  gcp-us-west1-1.origin.onrender.com.cdn.cloudflare.net. 218 IN A 216.24.57.16
+  ;; Query time: 16 msec | SERVER: 127.0.0.53#53 (UDP) | WHEN: Tue Dec 29 14:13:36 +07 2026
 
-### Câu 2: Phân tích bắt tay TLS 1.3, Chứng chỉ & ALPN qua `curl -v https://<backend-domain>/health`
+  $ dig mmt-yolo-backend-20224091.onrender.com
+  ;; ANSWER SECTION:
+  mmt-yolo-backend-20224091.onrender.com.  187 IN CNAME gcp-us-west1-1.origin.onrender.com.
+  gcp-us-west1-1.origin.onrender.com.      216 IN CNAME gcp-us-west1-1.origin.onrender.com.cdn.cloudflare.net.
+  gcp-us-west1-1.origin.onrender.com.cdn.cloudflare.net. 216 IN A 216.24.57.18
+  gcp-us-west1-1.origin.onrender.com.cdn.cloudflare.net. 216 IN A 216.24.57.16
+  ;; Query time: 0 msec  | SERVER: 127.0.0.53#53 (UDP) | WHEN: Tue Dec 29 14:13:38 +07 2026
+  ```
+  ![Bằng chứng Tuần 3 Câu 1 - Kết quả dig Frontend và Backend](./docs/screenshots/week3_q1_dig_dns.png)
+
+- **Phân tích:**
+  - **Loại bản ghi (`CNAME` & `A`) và giá trị `TTL`:**
+    - Cả Frontend và Backend đều trả về `ANSWER: 4` gồm **2 bản ghi `CNAME`** nối tiếp (`mmt-yolo-*.onrender.com` → `gcp-us-west1-1.origin.onrender.com` → `gcp-us-west1-1.origin.onrender.com.cdn.cloudflare.net`) và **2 bản ghi `A`** (`216.24.57.18`, `216.24.57.16`).
+    - Giá trị `TTL` đếm ngược theo thời gian thực trong bộ nhớ đệm DNS cục bộ (`127.0.0.53`): lúc `14:13:36` là `189s / 219s / 218s` (`Query time: 16 msec`), và đúng 2 giây sau lúc `14:13:38` giảm xuống `187s / 216s / 216s` với `Query time: 0 msec` (trả thẳng từ cache).
+  - **Địa chỉ IP trả về là của container hay của Edge Reverse Proxy / Load Balancer của nền tảng? Làm sao biết?**
+    - Hai địa chỉ `216.24.57.18` và `216.24.57.16` là **IP của Edge Reverse Proxy / CDN (Render qua Cloudflare)**, không phải IP trực tiếp của container.
+    - **Căn cứ chứng minh:** (1) Hai dịch vụ hoàn toàn khác nhau (Frontend Static Site và Backend Docker Container) đều phân giải qua chuỗi `CNAME` kết thúc bằng **`.cdn.cloudflare.net`** và trỏ về **trùng hệt 2 IP `216.24.57.18` & `216.24.57.16`**; (2) Có tới 2 bản ghi `A` (cân bằng tải / dự phòng mức Edge); (3) Khi kết nối HTTP(S), chính lớp Reverse Proxy đọc tên miền từ **TLS SNI** và HTTP header **`Host`** để định tuyến về đúng Static Site hoặc container Backend nội bộ.
+
+### Câu 2: Phân tích bắt tay TLS 1.3, Chứng chỉ & ALPN qua `curl -v https://mmt-yolo-backend-20224091.onrender.com/health`
 - **Lệnh thực nghiệm trên Linux:**
   ```bash
-  curl -v https://<backend-domain>/health
+  curl -sv https://mmt-yolo-backend-20224091.onrender.com/health 2>&1 | grep -v 'bytes data'
   ```
-- **Bằng chứng (output thực tế):** *(Sẽ dán phần log TLS/SSL handshake của `curl -v` và ảnh chụp màn hình)*
+- **Bằng chứng (output thực tế trên Ubuntu 20.04):**
+  ```text
+  *   Trying 216.24.57.18:443...
+  * Connected to mmt-yolo-backend-20224091.onrender.com (216.24.57.18) port 443 (#0)
+  * ALPN, offering h2
+  * ALPN, offering http/1.1
+  * TLSv1.3 (OUT), TLS handshake, Client hello (1):
+  * TLSv1.3 (IN), TLS handshake, Server hello (2):
+  * TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):
+  * TLSv1.3 (IN), TLS handshake, Certificate (11):
+  * TLSv1.3 (IN), TLS handshake, CERT verify (15):
+  * TLSv1.3 (IN), TLS handshake, Finished (20):
+  * TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):
+  * TLSv1.3 (OUT), TLS handshake, Finished (20):
+  * SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384
+  * ALPN, server accepted to use h2
+  * Server certificate:
+  *  subject: CN=onrender.com
+  *  start date: Nov 19 21:53:13 2026 GMT
+  *  expire date: Feb 17 22:53:10 2027 GMT
+  *  subjectAltName: host "mmt-yolo-backend-20224091.onrender.com" matched cert's "*.onrender.com"
+  *  issuer: C=US; O=Google Trust Services; CN=WE1
+  *  SSL certificate verify ok.
+  > GET /health HTTP/2
+  < HTTP/2 200
+  < date: Tue, 29 Dec 2026 07:59:22 GMT
+  < content-type: application/json
+  < rndr-id: f435e24e-0d1f-41e0
+  < server: cloudflare
+  < x-render-origin-server: uvicorn
+  < cf-ray: a71743d20c3f5098-HKG
+  < alt-svc: h3=":443"; ma=86400
+  {"status":"ok","model_name":"yolo11n.pt","model_loaded":true,"cors_enabled":true,"allowed_origins":["https://mmt-yolo-frontend-20224091.onrender.com"],"limits":{"max_image_size_mb":10,"max_video_size_mb":10,"max_video_duration_sec":8,"max_video_dimension":480}}
+  ```
+  ![Bằng chứng Tuần 3 Câu 2 - curl -sv bắt tay TLS 1.3 và chứng chỉ (phần 1)](./docs/screenshots/week3_q2_curl_tls_top.png)
+  ![Bằng chứng Tuần 3 Câu 2 - curl -sv HTTP/2 200 OK và headers (phần 2)](./docs/screenshots/week3_q2_curl_tls_bottom.png)
+
 - **Phân tích:**
-  - **Phiên bản TLS:** *(cập nhật, VD: `TLSv1.3`)*
-  - **Bộ mã (Cipher Suite):** *(cập nhật, VD: `TLS_AES_256_GCM_SHA384`)*
-  - **Tổ chức cấp chứng chỉ (CA — `issuer`):** *(cập nhật)*
-  - **Thời hạn chứng chỉ (`start date` → `expire date`):** *(cập nhật)*
-  - **Giao thức HTTP thương lượng qua ALPN:** *(cập nhật, VD: `h2` / `http/1.1`)*
-  - **Số vòng RTT trước khi byte HTTP đầu tiên được gửi:** `1 RTT (TCP 3-way handshake) + 1 RTT (TLS 1.3 1-RTT handshake) = 2 RTT` *(sau khi đã phân giải DNS; so sánh với TLS 1.2 cần 3 RTT)*.
+  - **Phiên bản TLS:** `TLSv1.3`
+  - **Bộ mã (Cipher Suite):** `TLS_AES_256_GCM_SHA384` *(thuật toán mã hóa đối xứng có xác thực AEAD AES-256-GCM kết hợp hàm băm SHA-384, hỗ trợ Forward Secrecy)*.
+  - **Tổ chức cấp chứng chỉ (CA — `issuer`):** `Google Trust Services` (`C=US; O=Google Trust Services; CN=WE1`), phát hành chứng chỉ wildcard `*.onrender.com` (`subject: CN=onrender.com`), được `curl` xác thực hợp lệ (`SSL certificate verify ok`) thông qua kho Root CA `/etc/ssl/certs/ca-certificates.crt`.
+  - **Thời hạn chứng chỉ:** `Nov 19 21:53:13 2026 GMT` → `Feb 17 22:53:10 2027 GMT` (90 ngày — tự động gia hạn bởi Cloudflare/Render).
+  - **Giao thức HTTP thương lượng qua ALPN:** Client đề xuất `h2` và `http/1.1` trong `ClientHello`; server chấp nhận **`h2` (HTTP/2)** (`ALPN, server accepted to use h2`, hỗ trợ ghép kênh tối đa `MAX_CONCURRENT_STREAMS == 256` trên cùng một kết nối TCP). Server đồng thời quảng bá hỗ trợ HTTP/3 (QUIC) qua `alt-svc: h3=":443"; ma=86400`.
+  - **Số vòng RTT trước khi byte HTTP đầu tiên được gửi:** Cần **`2 RTT`** (sau khi đã có địa chỉ IP từ DNS):
+    1. **RTT 1 — Bắt tay TCP 3 bước:** `SYN` → `SYN-ACK` → `ACK` tới `216.24.57.18:443`.
+    2. **RTT 2 — Bắt tay TLS 1.3 (1-RTT handshake):** Client gửi `ClientHello` (kèm SNI, ALPN và khóa chia sẻ Diffie-Hellman) → nhận `ServerHello + Encrypted Extensions + Certificate + CERT verify + Finished`. Ngay sau đó Client gửi `Finished` **kèm luôn** yêu cầu `GET /health HTTP/2` trong cùng lượt gửi mà không cần chờ thêm RTT *(nhanh hơn TLS 1.2 vốn cần 3 RTT)*.
 
 ### Câu 3: Vì sao trên Cloud lại phải cấu hình CORS? — Bằng chứng Preflight `OPTIONS` & Header `Access-Control-*`
-- **So sánh Tuần 2 vs Tuần 3:**
-  - Ở Tuần 2, Nginx gộp giao diện và `/api/` về chung một Origin `http://localhost:8080` → Same-Origin nên không cần CORS.
-  - Trên Cloud (Render), Frontend Static Site (`https://<frontend-domain>`) và Backend Web Service (`https://<backend-domain>`) khác Host → hai **Origin khác nhau (Cross-Origin)** → bắt buộc bật `CORS_ORIGINS=https://<frontend-domain>` trên Backend.
-- **Bằng chứng DevTools (Preflight `OPTIONS` + `POST /api/detect/image` & các header `Access-Control-*`):**
-  *(Chụp tab Network trong DevTools khi upload ảnh `20224091_test.jpg` trên `https://<frontend-domain>`; header tùy chỉnh `X-Client-App: mmt-yolo-web` trong `frontend/src/api.js` sẽ tự động kích hoạt gói Preflight `OPTIONS` trước `POST`).*
+- **So sánh Tuần 2 vs Tuần 3 — Vì sao trên Cloud lại cần cấu hình CORS?**
+  - Ở **Tuần 2**, Nginx trong container `frontend` vừa phát mã tĩnh React vừa làm Reverse Proxy chuyển `/api/` vào `http://backend:8000`, nên trình duyệt chỉ gọi duy nhất một Origin `http://localhost:8080` (**Same-Origin**) → trình duyệt không áp cơ chế chặn CORS.
+  - Trên **Cloud (Render)**, Frontend được triển khai dạng **Static Site** tại `https://mmt-yolo-frontend-20224091.onrender.com` còn Backend chạy dạng **Web Service (Docker)** tại `https://mmt-yolo-backend-20224091.onrender.com`. Tuy cùng giao thức `https` và cùng cổng `443`, nhưng **khác Host (subdomain)** nên đây là **hai Origin khác nhau (Cross-Origin)**. Theo *Same-Origin Policy*, trình duyệt buộc phải kiểm tra CORS; do đó Backend bắt buộc bật `CORS_ENABLED=true` với danh sách cho phép chặt chẽ `CORS_ORIGINS=https://mmt-yolo-frontend-20224091.onrender.com` (không dùng `*`).
+
+- **Bằng chứng DevTools (Preflight `OPTIONS` + `POST /api/detect/image` và các header `Access-Control-*`):**
+  - Khi upload ảnh `20224091_test.jpg` trên `https://mmt-yolo-frontend-20224091.onrender.com`, do `frontend/src/api.js` đính kèm header tùy chỉnh `X-Client-App: mmt-yolo-web`, yêu cầu trở thành **non-simple request** nên trình duyệt tự động gửi trước một gói **Preflight `OPTIONS`** tới `https://mmt-yolo-backend-20224091.onrender.com/api/detect/image` (`Remote Address: 216.24.57.16:443`):
+    - **Request Headers của gói Preflight (`OPTIONS`):**
+      - `:method: OPTIONS`, `:path: /api/detect/image`, `:scheme: https`
+      - `Origin: https://mmt-yolo-frontend-20224091.onrender.com`
+      - `Access-Control-Request-Method: POST` *(hỏi server có cho phép phương thức `POST` không)*
+      - `Access-Control-Request-Headers: x-client-app` *(hỏi server có chấp nhận header tùy chỉnh `x-client-app` không)*
+    - **Response Headers của gói Preflight (`200 OK`):**
+      - `Access-Control-Allow-Origin: https://mmt-yolo-frontend-20224091.onrender.com`
+      - `Access-Control-Allow-Methods: GET, POST, OPTIONS`
+      - `Access-Control-Allow-Headers: x-client-app`
+      - `Access-Control-Max-Age: 600` *(cho phép trình duyệt lưu cache kết quả preflight trong 600 giây để giảm độ trễ cho các lần gọi kế tiếp)*
+  - Sau khi Preflight `OPTIONS` trả `200 OK` hợp lệ, trình duyệt mới gửi tiếp gói `POST /api/detect/image` thật, nhận `200 OK` kèm ảnh kết quả `img_2b2a08c8ac1b436b9f...` hiển thị 12 đối tượng (`person: 10`, `bench: 2`, `2.00 s` xử lý server / `6.99 s` toàn trình phía client).
+
+  ![Bằng chứng Tuần 3 Câu 3 - Request Headers gói Preflight OPTIONS trên DevTools](./docs/screenshots/week3_q3_cors_preflight_req.jpg)
+  ![Bằng chứng Tuần 3 Câu 3 - Response Headers Access-Control-* của gói Preflight OPTIONS](./docs/screenshots/week3_q3_cors_preflight_res.jpg)
 
 ### Câu 4: Đo thời gian các tầng bằng `curl -w` & Phân tích Cold Start (Khởi động nguội)
-- **Lệnh thực nghiệm trên Linux (chạy lần 1 sau khi backend nghỉ > 15 phút, và chạy lần 2 ngay sau đó):**
+- **Lệnh thực nghiệm trên Linux (Lần 1 sau khi Backend nghỉ > 15 phút trên Render Free; Lần 2 ngay sau khi Lần 1 hoàn tất):**
   ```bash
-  curl -o /dev/null -s -w "%{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}\n" https://<backend-domain>/health
+  echo "=== Lan 1: Cold Start ==="
+  curl -o /dev/null -s -w "HTTP=%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}\n" https://mmt-yolo-backend-20224091.onrender.com/health
+
+  echo "=== Lan 2: Warm ==="
+  curl -o /dev/null -s -w "HTTP=%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}\n" https://mmt-yolo-backend-20224091.onrender.com/health
   ```
+- **Bằng chứng (output thực tế trên Ubuntu 20.04):**
+  ```text
+  === Lan 1: Cold Start ===
+  HTTP=200 0.018343 0.041972 0.099179 16.205707 16.210119
+  === Lan 2: Warm ===
+  HTTP=200 0.017306 0.054048 0.113834 0.385203 0.394591
+  ```
+  ![Bằng chứng Tuần 3 Câu 4 - Đo Cold Start và Warm bằng curl -w](./docs/screenshots/week3_q4_cold_start.png)
+
 - **Bảng tách thời gian từng giai đoạn (đơn vị: giây):**
-  | Giai đoạn | Công thức tách | Lần 1 — Cold Start (s) | Lần 2 — Warm (s) |
-  | :--- | :--- | :---: | :---: |
-  | **DNS Lookup** | `time_namelookup` | *(cập nhật)* | *(cập nhật)* |
-  | **TCP Handshake** | `time_connect - time_namelookup` | *(cập nhật)* | *(cập nhật)* |
-  | **TLS Handshake** | `time_appconnect - time_connect` | *(cập nhật)* | *(cập nhật)* |
-  | **Chờ Server (TTFB)** | `time_starttransfer - time_appconnect` | *(cập nhật)* | *(cập nhật)* |
-  | **Tải Body & Tổng** | `time_total` | *(cập nhật)* | *(cập nhật)* |
-- **Kết luận Cold Start làm chậm ở giai đoạn nào:** *(cập nhật từ số liệu đo — giải thích vì sao DNS/TCP/TLS kết thúc ở Edge Proxy luôn thức nên nhanh, còn Cold Start chỉ làm kéo dài `time_starttransfer - time_appconnect`)*
+  | Giai đoạn | Công thức tách | Lần 1 — Cold Start (s) | Lần 2 — Warm (s) | So sánh |
+  | :--- | :--- | :---: | :---: | :--- |
+  | **DNS Lookup** | `time_namelookup` | `0.018343` (18.3 ms) | `0.017306` (17.3 ms) | Tương đương |
+  | **TCP Handshake** | `time_connect - time_namelookup` | `0.023629` (23.6 ms) | `0.036742` (36.7 ms) | Tương đương (~1 RTT tới HKG) |
+  | **TLS 1.3 Handshake** | `time_appconnect - time_connect` | `0.057207` (57.2 ms) | `0.059786` (59.8 ms) | Tương đương |
+  | **Chờ Server (TTFB)** | `time_starttransfer - time_appconnect` | **`16.106528`** (**99.36%**) | **`0.271369`** | **Cold chậm gấp ~59.4 lần** |
+  | **Tải Body JSON** | `time_total - time_starttransfer` | `0.004412` (4.4 ms) | `0.009388` (9.4 ms) | Rất nhỏ (~261 bytes) |
+  | **Tổng (`time_total`)** | `time_total` | **`16.210119` s** | **`0.394591` s** | **Tổng chậm gấp ~41.1 lần** |
+
+- **Kết luận Cold Start làm chậm ở giai đoạn nào:**
+  - Số liệu đo chứng minh rõ ràng: **Cold Start chỉ làm chậm duy nhất giai đoạn chờ Server (`time_starttransfer - time_appconnect`)** — tăng vọt từ **`0.271 s`** lên **`16.107 s`** (gấp **~59.4 lần**, chiếm tới **99.36%** tổng thời gian request).
+  - Ba giai đoạn đầu (**DNS**, **TCP**, **TLS 1.3**) hoàn tất rất nhanh và gần như không đổi giữa Cold và Warm (`~0.10 s` vs `~0.11 s`) vì kết nối TCP và lớp mã hóa TLS 1.3 đều **kết thúc tại Cloudflare / Render Edge Proxy luôn hoạt động 24/7**.
+  - Chỉ sau khi gói HTTP `GET /health` đi qua Edge Proxy vào trong hạ tầng Render, Render mới phải kéo dậy container Backend đang ngủ, khởi chạy tiến trình `uvicorn` và nạp mô hình `yolo11n.onnx` vào RAM (~16 giây, đã được rút ngắn đáng kể nhờ tối ưu `onnxruntime` thay cho PyTorch đầy đủ), khiến đồng hồ chờ byte phản hồi đầu tiên (`time_starttransfer`) kéo dài. Khi container đã thức (Lần 2 — Warm), toàn bộ yêu cầu hoàn tất chỉ trong `0.395 s`.
 
 ### Câu 5: Upload file vượt giới hạn & video dài quá mức trên Cloud — FastAPI hay Proxy nền tảng trả lỗi?
 - **Lệnh thực nghiệm trên Linux:**
   ```bash
-  # 1. Ảnh vượt giới hạn (11 MB > 10 MB):
+  # 1. Tạo ảnh giả lập 11 MiB (vượt giới hạn 10 MB) và gửi lên Render Cloud:
   dd if=/dev/zero of=/tmp/oversized_cloud_20224091.jpg bs=1M count=11
-  curl -i -F "file=@/tmp/oversized_cloud_20224091.jpg" https://<backend-domain>/api/detect/image
+  curl -i -F "file=@/tmp/oversized_cloud_20224091.jpg" https://mmt-yolo-backend-20224091.onrender.com/api/detect/image
 
-  # 2. Video dài vượt giới hạn cloud (VD 10s > 8s):
-  curl -i -F "file=@20224091_test_10s.mp4" https://<backend-domain>/api/detect/video
+  # 2. Gửi video 10.0s (vượt giới hạn 8s cấu hình trên Render Free):
+  curl -i -F "file=@20224091_test_10s.mp4" https://mmt-yolo-backend-20224091.onrender.com/api/detect/video
   ```
-- **Bằng chứng (Response headers, body và ảnh chụp tab Logs trên Render Dashboard):** *(cập nhật)*
-- **Phân tích:** Xác định rõ mã trạng thái trả về (`413`, `400`, hoặc `502`/`504`) do **FastAPI** hay do **Proxy nền tảng (Render/Cloudflare)** trả về, dựa trên 3 căn cứ: header (`x-render-origin-server`, `content-type`), định dạng nội dung lỗi (JSON tiếng Việt của app vs trang HTML mặc định của proxy), và log Uvicorn trên Render.
+- **Bằng chứng (output thực tế trên Ubuntu 20.04):**
+  ```text
+  # Trường hợp 1: Ảnh 11 MiB > 10 MB
+  HTTP/2 413
+  date: Tue, 29 Dec 2026 15:59:03 GMT
+  content-type: application/json
+  cf-cache-status: DYNAMIC
+  rndr-id: d7f9282d-ad2d-4ea3
+  server: cloudflare
+  vary: Accept-Encoding
+  x-render-origin-server: uvicorn
+  cf-ray: a71a00dc7b9709fc-HKG
+  alt-svc: h3=":443"; ma=86400
+
+  {"detail":"Kích thước ảnh vượt quá giới hạn cho phép (10 MB)."}
+
+  # Trường hợp 2: Video 10.0s > 8s
+  HTTP/2 400
+  date: Tue, 29 Dec 2026 16:00:05 GMT
+  content-type: application/json
+  cf-cache-status: DYNAMIC
+  rndr-id: d18337c9-bda6-42b2
+  server: cloudflare
+  vary: Accept-Encoding
+  x-render-origin-server: uvicorn
+  cf-ray: a71a03f24f00bd83-HKG
+  alt-svc: h3=":443"; ma=86400
+
+  {"detail":"Thời lượng video (10.0s) vượt quá giới hạn cho phép (8s)."}
+  ```
+  ![Bằng chứng Tuần 3 Câu 5 - Mã lỗi 413 và 400 trên Render Cloud](./docs/screenshots/week3_q5_cloud_413_400.jpg)
+
+- **Phân tích — Mã lỗi do ứng dụng FastAPI hay do Proxy nền tảng trả về?**
+  - **Cả hai mã lỗi (`413` và `400`) đều do ứng dụng FastAPI (Uvicorn) của nhóm trả về**, sau đó đi ngược qua Render/Cloudflare Edge Proxy ra máy người dùng — **KHÔNG phải** do proxy của nền tảng tự chặn.
+  - **3 căn cứ chứng minh rõ ràng:**
+    1. **Response Headers:** Cả hai đều mang header **`x-render-origin-server: uvicorn`** và **`content-type: application/json`**. Điều này chứng minh yêu cầu đã đi lọt qua Cloudflare Edge Proxy vào tới đúng container Backend Uvicorn (vì trần upload của Cloudflare Free là 100 MB nên file 11 MiB đi qua bình thường). Ngược lại, khi chính Proxy Render/Cloudflare trả lỗi (như khi dịch vụ `no-deploy` hoặc timeout ~100s trả `502`/`504`, hoặc file > 100 MB), response sẽ **không có** `x-render-origin-server: uvicorn` mà có `x-render-routing: ...` và `content-type: text/html; charset=utf-8`.
+    2. **Nội dung body lỗi:** Trả về đúng định dạng JSON `{"detail": "..."}` bằng tiếng Việt do chính mã nguồn của nhóm sinh ra (`backend/app/validators.py` đọc stream theo chunk 1 MB chặn `413` khi vượt 10 MB; `backend/app/detector.py` dùng OpenCV đọc siêu dữ liệu thời lượng `10.0s > 8s` rồi trả `400` — lớp Edge Proxy không thể tự đọc thời lượng bên trong file MP4).
+    3. **Đối chiếu Log trên Render Dashboard:** Tab **Logs** của dịch vụ `mmt-yolo-backend-20224091` ghi nhận trực tiếp hai dòng log truy cập của Uvicorn cho `POST /api/detect/image → 413` và `POST /api/detect/video → 400`.
 
 ### Câu 6: Bắt gói `network/week3.pcapng` khi upload `20224091_test.jpg` lên bản Cloud & So sánh với `week2.pcapng`
 - **Lệnh thực nghiệm trên Linux:**
   ```bash
-  # Tìm card mạng đang nối Internet (VD: wlan0 / wlp... / enp...):
+  # Xác định card mạng đang nối Internet: wlx28ee52144f96 (IP cục bộ 192.168.1.120)
   ip route get 1.1.1.1
 
-  # Terminal 1: Bắt gói trên card mạng thật
-  sudo tcpdump -i <ten_card_mang> -w network/week3_raw.pcapng
+  # Terminal 1: Bắt gói trên card Wi-Fi (chỉ lọc DNS cổng 53 và 2 IP Render/Cloudflare)
+  sudo tcpdump -i wlx28ee52144f96 -w network/week3_raw.pcapng "port 53 or host 216.24.57.16 or host 216.24.57.18"
 
-  # Terminal 2: Upload ảnh 20224091_test.jpg lên bản Cloud HTTPS
-  curl -i -F "file=@20224091_test.jpg" https://<backend-domain>/api/detect/image
+  # Terminal 2: Phát truy vấn DNS công khai và upload ảnh 20224091_test.jpg lên Cloud HTTPS
+  dig @8.8.8.8 mmt-yolo-backend-20224091.onrender.com +short
+  curl -i -F "file=@20224091_test.jpg" https://mmt-yolo-backend-20224091.onrender.com/api/detect/image
   ```
-  *(Mở `network/week3_raw.pcapng` bằng Wireshark, lọc chỉ giữ DNS của `<backend-domain>` và luồng TCP/TLS cổng `443` với IP của `<backend-domain>`, sau đó chọn **File → Export Specified Packets** lưu vào `network/week3.pcapng`).*
-- **File bắt gói đã lọc:** [`network/week3.pcapng`](./network/week3.pcapng) *(upload ảnh `20224091_test.jpg` chứa MSSV)*
-- **Phân tích & ảnh chụp Wireshark:**
-  - Truy vấn DNS cho `<backend-domain>`: *(cập nhật)*
-  - Bắt tay TCP 3 bước tới cổng `443`: *(cập nhật)*
-  - Gói TLS `ClientHello` (mở rộng `Extension: server_name` thấy rõ tên miền **SNI**) và `ServerHello`: *(cập nhật)*
-  - **So sánh `week3.pcapng` với `week2.pcapng` — Người nghe lén trên đường đi còn thấy được gì?** *(cập nhật: phân biệt rõ ở Tuần 2 HTTP thuần lộ sạch URL, tên file `20224091_test.jpg`, byte ảnh và JSON; còn ở Tuần 3 HTTPS/TLS 1.3 mọi nội dung HTTP đã bị mã hóa thành `Application Data`, người nghe lén chỉ còn thấy IP nguồn/đích, cổng `443`, tên miền qua DNS/SNI, thời điểm và ước lượng kích thước dữ liệu truyền).*
+  *(Mở `network/week3_raw.pcapng` trong Wireshark, lọc `(dns.qry.name contains "20224091") || (ip.addr == 216.24.57.16 || ip.addr == 216.24.57.18)` còn `1,450` gói liên quan và xuất **File → Export Specified Packets** lưu thành `network/week3.pcapng`).*
+- **File bắt gói đã lọc:** [`network/week3.pcapng`](./network/week3.pcapng) *(upload ảnh `20224091_test.jpg` thành công `HTTP/2 200`, 12 đối tượng, `processing_time_ms: 1905.64 ms`)*.
+
+  ![Bằng chứng Tuần 3 Câu 6 - Bắt gói tcpdump và upload 20224091_test.jpg lên Render HTTPS](./docs/screenshots/week3_q6_tcpdump_capture.png)
+
+- **Phân tích các gói tin trong Wireshark:**
+  - **Truy vấn DNS cho `mmt-yolo-backend-20224091.onrender.com`:**
+    - `No. 21` (`8.107780 s`): `192.168.1.120 → 8.8.8.8` — `DNS Standard query 0x7789 A mmt-yolo-backend-20224091.onrender.com`.
+    - `No. 22` (`8.136558 s`): `8.8.8.8 → 192.168.1.120` — `DNS Standard query response` trả về chuỗi CNAME và 2 IP `216.24.57.16`, `216.24.57.18` (thời gian truy vấn ~`28.8 ms`).
+  - **Bắt tay TCP 3 bước tới cổng `443`:**
+    - `No. 32` (`9.432707 s`): `192.168.1.120 → 216.24.57.16` — `36624 → 443 [SYN] Seq=0 Win=64240 MSS=1460`
+    - `No. 34` (`9.462083 s`): `216.24.57.16 → 192.168.1.120` — `443 → 36624 [SYN, ACK] Seq=0 Ack=1` *(RTT tới Cloudflare HKG Edge ~`29.4 ms`)*
+    - `No. 35` (`9.462143 s`): `192.168.1.120 → 216.24.57.16` — `36624 → 443 [ACK] Seq=1 Ack=1`
+  - **Bắt tay TLS 1.3 (`ClientHello` chứa SNI & `ServerHello`):**
+    - `No. 36` (`9.477868 s`): `TLSv1.3 Client Hello` (`583 bytes`). Khi mở rộng `Extension: server_name (len=43) → Server Name Indication extension`, thấy rõ tên miền dạng văn bản rõ: **`Server Name: mmt-yolo-backend-20224091.onrender.com`** (kèm danh sách ALPN `h2`, `http/1.1` và 31 cipher suites). Đây là cơ sở để Edge Proxy Cloudflare (nơi nhiều dịch vụ dùng chung IP `216.24.57.16`) chọn đúng chứng chỉ số `*.onrender.com`.
+    - `No. 38` (`9.530796 s`): `216.24.57.16 → 192.168.1.120` — `TLSv1.3 Server Hello, Change Cipher Spec` kèm phần chứng chỉ và bản tin hoàn tất đã được mã hóa.
+
+    ![Wireshark Tuần 3 - DNS, TCP 3-way handshake cổng 443 và ClientHello SNI](./docs/screenshots/week3_q6_wireshark_tls_sni.png)
+    ![Wireshark Tuần 3 - Follow TCP Stream toàn bộ dữ liệu HTTP/ảnh/JSON đã bị mã hóa TLS 1.3](./docs/screenshots/week3_q6_wireshark_encrypted_stream.png)
+
+  - **So sánh `week3.pcapng` (Cloud HTTPS) với `week2.pcapng` (Docker HTTP nội bộ) — Người nghe lén trên đường đi còn thấy được gì?**
+    | Thành phần gói tin | `week2.pcapng` (HTTP thuần trong Docker) | `week3.pcapng` (HTTPS / TLS 1.3 trên Cloud) |
+    | :--- | :--- | :--- |
+    | **IP nguồn / đích & Cổng TCP** | Thấy rõ (`172.21.0.3` ↔ `172.21.0.2:8000`) | **Vẫn thấy** (`192.168.1.120` ↔ `216.24.57.16:443`) |
+    | **Tên miền đích** | Không đi qua bridge (DNS `127.0.0.11` cục bộ) | **Vẫn thấy** qua truy vấn **DNS** (`No. 21`) và trường **SNI** trong `ClientHello` (`No. 36`) + đề xuất ALPN (`h2/http/1.1`) |
+    | **Đường dẫn URL & HTTP Method** | **Lộ toàn bộ** (`POST /api/detect/image`) | **Bị mã hóa hoàn toàn** (chỉ thấy khối `Application Data`) |
+    | **Tên file & dữ liệu ảnh** | **Lộ toàn bộ** (`filename="20224091_test.jpg"`, byte `JFIF`) | **Bị mã hóa hoàn toàn** (người nghe lén chỉ ước lượng được tổng dung lượng `~1,301 kB` và thời điểm truyền) |
+    | **Kết quả JSON YOLO** | **Lộ toàn bộ** (`200 OK`, `counts`, `bbox`, `result_url`) | **Bị mã hóa hoàn toàn** (chỉ thấy ký tự nhị phân ngẫu nhiên trong Follow TCP Stream) |
+
+    - **Kết luận:** Trên bản Cloud dùng **HTTPS / TLS 1.3**, người nghe lén giữa đường (Wi-Fi công cộng, ISP, router trung gian) **chỉ còn thấy siêu dữ liệu (metadata)**: IP nguồn/đích, cổng `443`, tên miền qua DNS & SNI, giao thức đề xuất ALPN, thời điểm kết nối và kích thước xấp xỉ của lưu lượng (`~1.3 MB`). Toàn bộ nội dung nhạy cảm ở tầng Ứng dụng (đường dẫn API, header, tên file `20224091_test.jpg`, ảnh tải lên và kết quả nhận diện JSON) đều được bảo vệ bí mật và toàn vẹn tuyệt đối.

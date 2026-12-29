@@ -17,7 +17,7 @@
   - Thực hiện đủ 5 thí nghiệm mạng Docker trên Ubuntu 20.04 (`docker network inspect`, `getent hosts backend`, phân tích Same-Origin qua Nginx, đối chiếu luật `DNAT` trong `iptables`, thí nghiệm bind `127.0.0.1` gây lỗi `502 Bad Gateway`, và bắt lọc gói `network/week2.pcapng` trên `br-2be8675018e2` khi upload `20224091_test.jpg`).
 - **Tuần 3 — Triển khai Cloud HTTPS trên Render & Phân tích đường đi gói tin Internet:**
   - Triển khai Backend Web Service (Docker) với `/health` check, cấu hình biến môi trường phù hợp gói Free (`512 MB RAM`, `0.1 vCPU`), và Frontend Static Site với CORS chặt chẽ chỉ cho đúng tên miền HTTPS của Frontend.
-  - Thực nghiệm đủ 6 câu hỏi mạng Tuần 3 (`dig`, `curl -v` TLS 1.3/ALPN, chụp Preflight `OPTIONS`, đo Cold Start bằng `curl -w`, phân biệt lỗi FastAPI vs Edge Proxy, và bắt lọc `network/week3.pcapng` đối chiếu với `week2.pcapng`) cùng sơ đồ kiến trúc đầy đủ giao thức/cổng. *(Cập nhật thêm con số đo thực tế sau khi hoàn tất đo Tuần 3).*
+  - Thực nghiệm đủ 6 câu hỏi mạng Tuần 3 (`dig`, `curl -v` TLS 1.3/ALPN `h2`, chụp Preflight `OPTIONS` và `Access-Control-*`, đo Cold Start `16.21 s` vs Warm `0.39 s` bằng `curl -w`, phân biệt lỗi `413`/`400` của FastAPI qua `x-render-origin-server: uvicorn` với lỗi Edge Proxy, và bắt lọc `network/week3.pcapng` đối chiếu với `week2.pcapng`) cùng sơ đồ kiến trúc đầy đủ giao thức/cổng.
 
 ## 2. Những kiến thức và kinh nghiệm cốt lõi học được
 
