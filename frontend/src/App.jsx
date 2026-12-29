@@ -137,7 +137,7 @@ export default function App() {
     <div className="page">
       <header className="topbar">
         <div>
-          <span className="eyebrow">Mini Project Mạng máy tính • Tuần 1 (Local Client–Server)</span>
+          <span className="eyebrow">Mini Project Mạng máy tính • YOLO Object Detection</span>
           <h1>Phát hiện Đối tượng bằng YOLO</h1>
           <p className="subtitle">
             Frontend (<code>{window.location.origin}</code>) → API Backend (
@@ -309,7 +309,7 @@ export default function App() {
           {isLoading && (
             <div className="empty-state">
               <div className="spinner large" />
-              <p>Backend đang chạy mô hình <code>yolo11n.pt</code> trên CPU...</p>
+              <p>Backend đang chạy mô hình <code>{health?.model_name || 'yolo11n.pt'}</code> trên CPU...</p>
             </div>
           )}
 
@@ -458,7 +458,7 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        Lưu ý: Mô hình <code>yolo11n.pt</code> (huấn luyện trên 80 lớp COCO) chạy trên CPU và trả kết
+        Lưu ý: Mô hình <code>{health?.model_name || 'yolo11n.pt'}</code> (huấn luyện trên 80 lớp COCO) chạy trên CPU và trả kết
         quả mang tính xác suất; vật thể quá nhỏ, mờ hoặc ngoài tập lớp COCO có thể bị bỏ sót hoặc nhận
         nhầm.
       </footer>

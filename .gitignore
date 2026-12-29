@@ -43,6 +43,7 @@ Thumbs.db
 # Course assignment PDF (local reference only)
 *.pdf
 
-# Large local video clips & raw local screenshot folders
+# Large local video clips, raw unfiltered captures & raw local screenshot folders
 *.mp4
+network/*_raw.pcapng
 week1_result/

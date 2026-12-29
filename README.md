@@ -81,7 +81,60 @@ npm run dev
 
 Truy cập ứng dụng tại `http://localhost:5173` và tài liệu Swagger UI tại `http://127.0.0.1:8000/docs`.
 
-## 7. Ảnh chụp màn hình nghiệm thu Tuần 1
+## 7. Cách chạy bằng Docker và Docker Compose (Tuần 2)
+
+> Yêu cầu: **Docker Engine** và **Docker Compose plugin (`docker compose`)** — không cần cài Python hay Node.js trên máy host.
+
+### Kiến trúc đóng gói
+```text
+Trình duyệt (http://localhost:8080)
+  ──► Host NAT (8080:80)
+  ──► Container frontend (Nginx :80 — phục vụ React tĩnh & Reverse Proxy /api/, /health)
+  ──► Mạng Docker Bridge (yolo-net, DNS 127.0.0.11)
+  ──► Container backend (FastAPI + YOLO, non-root, lắng nghe 0.0.0.0:8000, KHÔNG mở cổng ra host)
+```
+
+### Bước 1: Tạo file cấu hình môi trường (tùy chọn — nếu bỏ qua sẽ dùng giá trị mặc định)
+```bash
+cp .env.example .env
+```
+*(Có thể chỉnh `YOLO_MODEL`, `MAX_IMAGE_SIZE_MB`, `MAX_VIDEO_SIZE_MB`, `DEFAULT_CONFIDENCE`, `FRONTEND_PORT` trong `.env`. Không commit `.env` lên Git).*
+
+### Bước 2: Build và chạy toàn bộ ứng dụng bằng 1 lệnh
+```bash
+# Chạy trực tiếp xem log trên terminal
+docker compose up --build
+
+# Hoặc chạy nền (detached mode)
+docker compose up --build -d
+```
+
+Sau khi cả hai container báo trạng thái `healthy`, mở trình duyệt tại:
+- Ứng dụng Web: `http://localhost:8080`
+- Tài liệu API (Swagger UI): `http://localhost:8080/docs`
+- Health check: `http://localhost:8080/health`
+
+### Các lệnh vận hành Docker thường dùng
+```bash
+# Kiểm tra trạng thái container, health check và cổng publish
+docker compose ps
+
+# Xem log thời gian thực (tất cả hoặc từng service)
+docker compose logs -f
+docker compose logs -f backend
+docker compose logs -f frontend
+
+# Dừng tạm thời (giữ lại container)
+docker compose stop
+
+# Dừng và gỡ container cùng mạng bridge của project
+docker compose down
+
+# Dọn dẹp toàn bộ container, network và image cục bộ của project
+docker compose down --rmi local --volumes --remove-orphans
+```
+
+## 8. Ảnh chụp màn hình nghiệm thu Tuần 1
 
 ### Giao diện phát hiện đối tượng trên ảnh `20224091_test.jpg` (ngưỡng `confidence = 0.20` → 13 đối tượng)
 ![Giao diện nhận diện ảnh với confidence 0.20](./docs/screenshots/week1_ui_conf20.png)
@@ -89,8 +142,8 @@ Truy cập ứng dụng tại `http://localhost:5173` và tài liệu Swagger UI
 ### Điều chỉnh ngưỡng độ tin cậy (`confidence = 0.50` → lọc còn 3 đối tượng độ tin cậy cao)
 ![Giao diện nhận diện ảnh với confidence 0.50](./docs/screenshots/week1_ui_conf50.png)
 
-*(Các bằng chứng thực nghiệm mạng `ss`, `curl -v`, lỗi CORS trên DevTools, mã `400/413/415` và đo hiệu năng video được trình bày chi tiết trong [NETWORK.md](./NETWORK.md)).*
+*(Các bằng chứng thực nghiệm mạng `ss`, `curl -v`, lỗi CORS trên DevTools, mã `400/413/415`, đo hiệu năng video và thực nghiệm Docker Tuần 2 được trình bày chi tiết trong [NETWORK.md](./NETWORK.md)).*
 
-## 8. Ghi nhận sử dụng công cụ AI
+## 9. Ghi nhận sử dụng công cụ AI
 
 Dự án có sử dụng công cụ hỗ trợ AI để lập kế hoạch, gợi ý cấu trúc mã nguồn và soạn thảo tài liệu. Toàn bộ mã nguồn, kết quả kiểm thử và phần giải thích kiến thức mạng trong `NETWORK.md` đều được tự kiểm tra, thực nghiệm trực tiếp và nắm rõ để trình bày khi demo.

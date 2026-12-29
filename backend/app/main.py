@@ -1,5 +1,6 @@
 """Điểm khởi chạy chính của Backend FastAPI + YOLO (MMT Mini Project)."""
 
+import logging
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,7 +9,9 @@ from typing import Optional
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+
+logger = logging.getLogger(__name__)
 
 from .config import settings
 from .detector import YoloDetector
@@ -54,6 +57,16 @@ if settings.cors_enabled:
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Bắt mọi lỗi không lường trước để trả JSON 500 rõ ràng, không làm sập server."""
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Đã xảy ra lỗi nội bộ trên máy chủ trong quá trình xử lý."},
     )
 
 

@@ -1,0 +1,59 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Không publish `ports:` ra máy host — chỉ giao tiếp nội bộ trong mạng Docker qua cổng 8000
+    expose:
+      - "8000"
+    environment:
+      YOLO_MODEL: ${YOLO_MODEL:-yolo11n.pt}
+      DEFAULT_CONFIDENCE: ${DEFAULT_CONFIDENCE:-0.25}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:5173}
+      CORS_ENABLED: ${CORS_ENABLED:-true}
+      MAX_IMAGE_SIZE_MB: ${MAX_IMAGE_SIZE_MB:-10}
+      MAX_VIDEO_SIZE_MB: ${MAX_VIDEO_SIZE_MB:-20}
+      MAX_VIDEO_DURATION_SEC: ${MAX_VIDEO_DURATION_SEC:-15}
+      MAX_VIDEO_DIMENSION: ${MAX_VIDEO_DIMENSION:-720}
+      RESULTS_DIR: ${RESULTS_DIR:-tmp/results}
+      RESULTS_TTL_MINUTES: ${RESULTS_TTL_MINUTES:-30}
+      RESULTS_MAX_FILES: ${RESULTS_MAX_FILES:-50}
+      # Mặc định lắng nghe 0.0.0.0 trong container; có thể đặt DOCKER_BACKEND_HOST=127.0.0.1 cho thí nghiệm Câu 4
+      HOST: ${DOCKER_BACKEND_HOST:-0.0.0.0}
+      PORT: ${PORT:-8000}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - yolo-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Để rỗng để React gọi đường dẫn tương đối (/api/...) đi qua Nginx Reverse Proxy cùng Origin
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+    # Chỉ publish duy nhất cổng của frontend ra máy host (mặc định 8080 -> 80)
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - yolo-net
+
+networks:
+  yolo-net:
+    driver: bridge

@@ -193,3 +193,78 @@
   - **Kết luận:** Trong cấu hình chạy mô hình `yolo11n.pt` trên **CPU**, **thời gian xử lý AI & chuyển mã video (Processing Delay = `57.89 s`) chiếm phần lớn nhất và là nút cổ chai (bottleneck) chính** ở cả hai mức đường truyền 10 Mb/s lẫn 100 Mb/s.
   - Ở mạng 100 Mb/s, upload 20 MB chỉ mất 1.6 s (~2.7% tổng thời gian), còn lại gần như toàn bộ là chờ CPU chạy YOLO. Ở mạng chậm 10 Mb/s, thời gian upload tăng lên 16.0 s kết hợp với ~58 s xử lý khiến tổng thời gian chờ lên tới ~74 s (và với video dài 15 s / 450 frame có thể vượt quá 100 s, dễ gây HTTP timeout ở proxy/trình duyệt).
   - **Ý nghĩa thiết kế:** Thực nghiệm này lý giải trực tiếp vì sao hệ thống phải áp dụng giới hạn video ≤ 20 MB, ≤ 15 giây, resize tối đa 720p (và trong thực tế triển khai có thể tối ưu thêm bằng cách chạy GPU, xuất ONNX/OpenVINO, hoặc xử lý cách khung hình — frame skipping).
+
+---
+
+## Tuần 2: Switch ảo (Bridge), Subnet & Private IP, Docker DNS, Reverse Proxy, NAT/DNAT & Bắt gói `week2.pcapng`
+
+### Câu 1: Kiểm tra mạng Docker Bridge (`docker network inspect`) — Subnet, Gateway và Private IP
+- **Lệnh thực nghiệm trên Linux:**
+  ```bash
+  docker network ls | grep yolo-net
+  docker network inspect <tên_mạng_yolo-net>
+  ```
+- **Bằng chứng (output thực tế):** *(Sẽ điền output thực tế sau khi chạy `docker compose up --build -d` trên máy Linux)*
+  - Tên mạng & Bridge ID: *(cập nhật)*
+  - Subnet: *(cập nhật, VD: `172.xx.0.0/16`)*
+  - Gateway: *(cập nhật, VD: `172.xx.0.1`)*
+  - IP container `backend`: *(cập nhật)*
+  - IP container `frontend`: *(cập nhật)*
+- **Phân tích:**
+  - **Dải địa chỉ Private:** *(đối chiếu chuẩn RFC 1918: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`)*
+  - **Vì sao hai máy khác nhau có thể trùng IP container mà không xung đột:** *(cập nhật)*
+
+### Câu 2: Docker Embedded DNS (`getent hosts backend`, `/etc/resolv.conf`) & Vì sao `localhost:8000` thất bại trong `frontend`
+- **Lệnh thực nghiệm trên Linux:**
+  ```bash
+  docker compose exec frontend getent hosts backend
+  docker compose exec frontend cat /etc/resolv.conf
+  docker compose exec frontend curl -i http://localhost:8000/health
+  ```
+- **Bằng chứng (output thực tế):** *(Sẽ dán output thực tế từ máy Linux)*
+- **Phân tích:**
+  - Tên `backend` được phân giải thành IP nào, bởi DNS server nào (`127.0.0.11`): *(cập nhật)*
+  - Vì sao gọi `http://localhost:8000` từ bên trong container `frontend` lại thất bại (`Connection refused`): *(cập nhật)*
+
+### Câu 3: Vị trí thực thi code React & Vai trò của Nginx Reverse Proxy trong việc xóa lỗi CORS
+- **Code React chạy ở đâu?** *(Trình duyệt của người dùng, không phải trong container `frontend`)*
+- **Vì sao cần Nginx chuyển tiếp `/api/` tới `http://backend:8000`?** *(cập nhật)*
+- **Vì sao cách này làm mất lỗi CORS khi chạy cục bộ qua `http://localhost:8080`?** *(cập nhật kèm ảnh chụp tab Network trên DevTools cho thấy chỉ 1 origin duy nhất)*
+
+### Câu 4: Luật `DNAT` trong `iptables` & Thí nghiệm đổi Backend sang lắng nghe `127.0.0.1`
+- **Lệnh thực nghiệm trên Linux:**
+  ```bash
+  docker compose ps
+  sudo iptables -t nat -L -n
+
+  # Thí nghiệm tạm đổi backend sang 127.0.0.1:
+  DOCKER_BACKEND_HOST=127.0.0.1 docker compose up -d backend
+  docker compose exec backend ss -ltnp
+  docker compose ps
+  curl -i http://localhost:8080/health
+
+  # Khôi phục lại 0.0.0.0 sau thí nghiệm:
+  docker compose up -d backend
+  ```
+- **Bằng chứng (output thực tế):** *(Sẽ dán output `docker compose ps`, dòng luật `DNAT` trong `iptables`, và `ss -ltnp` trước/sau thí nghiệm)*
+- **Phân tích:**
+  - So sánh luật `DNAT` của cổng `8080` với bảng NAT/PAT trong bài giảng: *(cập nhật)*
+  - Kết quả health check & truy cập từ Nginx khi backend chỉ lắng nghe `127.0.0.1` (giải thích bằng `ss -ltnp`): *(cập nhật)*
+
+### Câu 5: Bắt gói trên interface bridge (`network/week2.pcapng`) khi upload ảnh `20224091_test.jpg`
+- **Lệnh thực nghiệm trên Linux:**
+  ```bash
+  mkdir -p network
+  # Tìm tên interface bridge (br-<12 ký tự đầu của Network ID>):
+  ip link show | grep br-
+
+  # Bắt gói trên bridge trong lúc upload 20224091_test.jpg qua http://localhost:8080 (hoặc curl):
+  sudo tcpdump -i br-<id> -w network/week2_raw.pcapng
+  ```
+  *(Sau khi dừng `tcpdump` bằng `Ctrl+C`, mở `network/week2_raw.pcapng` trong Wireshark, lọc giữ các gói liên quan rồi chọn **File → Export Specified Packets** lưu thành `network/week2.pcapng`).*
+- **File bắt gói đã lọc:** [`network/week2.pcapng`](./network/week2.pcapng) *(upload ảnh `20224091_test.jpg` chứa MSSV)*
+- **Phân tích & ảnh chụp Wireshark:**
+  - Truy vấn DNS cho tên `backend` *(nếu có — hoặc giải thích vì sao DNS `127.0.0.11` chạy nội bộ loopback)*: *(cập nhật)*
+  - Bắt tay TCP 3 bước (`SYN`, `SYN-ACK`, `ACK`) giữa `frontend` (Nginx) và `backend` (`:8000`): *(cập nhật)*
+  - Gói HTTP `POST /api/detect/image` chứa ảnh `20224091_test.jpg`: *(cập nhật)*
+  - Gói HTTP `200 OK` Response JSON dạng văn bản rõ (plaintext): *(cập nhật)*
