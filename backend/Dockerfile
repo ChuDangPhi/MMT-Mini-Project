@@ -13,11 +13,16 @@ WORKDIR /export
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libglib2.0-0 \
         libgomp1 \
+        libgl1 \
+        libxcb1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Khóa PyTorch 2.5.1 CPU (ổn định tuyệt đối với legacy ONNX exporter + Ultralytics 8.3.133)
+# Gỡ opencv-python bản GUI do ultralytics tự kéo theo để giữ bản headless sạch lỗi X11/libxcb
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1 torchvision==0.20.1 \
-    && pip install --no-cache-dir ultralytics==8.3.133 onnx==1.17.0 opencv-python-headless==4.11.0.86
+    && pip install --no-cache-dir ultralytics==8.3.133 onnx==1.17.0 \
+    && pip uninstall -y opencv-python \
+    && pip install --no-cache-dir opencv-python-headless==4.11.0.86
 
 # Tải trọng số pretrained chính thức của Ultralytics YOLO11n, lưu tên lớp COCO và xuất sang ONNX (640x640)
 RUN python -c "import json; from ultralytics import YOLO, settings; settings.update({'sync': False}); m = YOLO('yolo11n.pt'); open('/export/yolo11n_names.json', 'w', encoding='utf-8').write(json.dumps(m.names)); m.export(format='onnx', imgsz=640, opset=17, dynamic=False, simplify=False, nms=False)"
@@ -55,10 +60,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements-docker.txt ./
 RUN pip install --no-cache-dir -r requirements-docker.txt
 
-# Copy duy nhất mô hình ONNX (~10.5 MB) và danh sách 80 lớp COCO từ Giai đoạn 1 và kiểm tra nạp ONNX ngay lúc build
+# Copy duy nhất mô hình ONNX (~10.5 MB) và danh sách 80 lớp COCO từ Giai đoạn 1 và kiểm tra nạp ngay lúc build
 COPY --from=exporter /export/yolo11n.onnx /app/yolo11n.onnx
 COPY --from=exporter /export/yolo11n_names.json /app/yolo11n_names.json
-RUN python -c "import onnxruntime as ort; s = ort.InferenceSession('/app/yolo11n.onnx', providers=['CPUExecutionProvider']); print('[BUILD] ONNX verified:', s.get_inputs()[0].shape, s.get_outputs()[0].shape)"
+RUN python -c "import cv2, onnxruntime as ort; s = ort.InferenceSession('/app/yolo11n.onnx', providers=['CPUExecutionProvider']); print('[BUILD] Verified cv2', cv2.__version__, 'ONNX:', s.get_inputs()[0].shape, s.get_outputs()[0].shape)"
 
 # Tạo user không phải root (nguyên tắc tối thiểu đặc quyền) và cấp quyền thư mục làm việc
 RUN groupadd --gid 1000 appuser \
